@@ -1,22 +1,29 @@
-// کش کردن فایل‌های اصلی برای اجرای کاملاً آفلاین در اندروید
-const CACHE_NAME = 'study-assistant-offline-v2';
+//کش کردن فایل‌های اصلی و منابع خارجی برای اجرای آفلاین در اندروید
+const CACHE_NAME = 'study-assistant-offline-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  'https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css',
+  'https://cdn.tailwindcss.com',
+  'https://cdn.jsdelivr.net/npm/chart.js',
+  'https://unpkg.com/lucide@latest',
+  'https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js'
 ];
 
-// نصب سرویس‌ورکر و ذخیره فایل‌های اصلی در حافظه گوشی
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS).catch(() => {});
+      return Promise.allSettled(
+        CORE_ASSETS.map((url) =>
+          cache.add(new Request(url, { mode: 'no-cors' })).catch(() => {})
+        )
+      );
     })
   );
   self.skipWaiting();
 });
 
-// فعال‌سازی و پاکسازی کش‌های قدیمی
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -30,40 +37,54 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// پاسخ‌گویی به درخواست‌ها حتی در حالت آفلاین (بدون اینترنت)
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
+      if (cachedResponse) {
+        // به‌روزرسانی پس‌زمینه در صورت وجود اینترنت
+        fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
+              caches.open(CACHE_NAME).then((cache) => {
+                cache.put(event.request, networkResponse.clone()).catch(() => {});
+              });
+            }
+          })
+          .catch(() => {});
+        return cachedResponse;
+      }
+
+      return fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseClone = networkResponse.clone();
+          if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
+            const clone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
+              cکشhe.put(event.request, clone).catch(() => {});
             });
           }
           return networkResponse;
         })
-        .catch(() => cachedResponse);
-
-      return cachedResponse || fetchPromise;
+        .catch(() => {
+          if (event.request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+        });
     })
   );
 });
 
-// نمایش اعلان سیستمی اندروید هنگام زنگ هشدار
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_STUDY_NOTIFICATION') {
     const { title, body, tag } = event.data;
     event.waitUntil(
       self.registration.showNotification(title, {
         body,
-        tag: tag || 'study-alarm',
+        tag: tag || 'study-alarm-' + Date.now(),
         renotify: true,
         requireInteraction: true,
-        vibrate: [400, 200, 400, 200, 400],
+        vibrate: [500, 200, 500, 200, 500],
         dir: 'rtl',
         lang: 'fa'
       })
@@ -71,7 +92,6 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// کلیک روی اعلان، کاربر را به برنامه بازمی‌گرداند
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(
