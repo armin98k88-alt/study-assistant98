@@ -9,6 +9,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>دستیار هوشمند مطالعه | برنامه‌ریزی و تحلیل</title>
     
+    <!-- لینک مستقیم به فایل مانیفست واقعی برای PWABuilder -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2997/2997322.png">
+
     <!-- فونت وزیرمتن برای خوانایی فوق‌العاده در موبایل -->
     <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" type="text/css" />
     
@@ -53,7 +57,6 @@
     </script>
 
     <style>
-        /* تنظیمات اختصاصی برای حس اپلیکیشن اندروید ۱۴+ و پشتیبانی از Edge-to-Edge */
         * {
             -webkit-tap-highlight-color: transparent;
             box-sizing: border-box;
@@ -432,73 +435,14 @@
     </div>
 
     <script>
-        // ==================== ۱. مدیریت داده‌ها و ذخیره‌سازی آفلاین (Android 14+ Ready) ====================
+        // ==================== ۱. مدیریت داده‌ها و ثبت Service Worker واقعی ====================
         const STORAGE_KEY = 'student_planner_pro_v2';
 
-        // ساخت آیکون SVG به صورت Data URL برای استفاده در Manifest و آیکون اپ (همگام با study-app/www/icon.svg)
-        const appIconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#4f46e5"/><circle cx="256" cy="256" r="145" fill="none" stroke="#ffffff" stroke-width="28"/><path d="M256 165v95l65 40" fill="none" stroke="#a5b4fc" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-        const appIconDataUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(appIconSvg)))}`;
-
-        // تزریق داینامیک Web App Manifest شامل نام، توضیحات و آیکون برای PWABuilder و اندروید ۱۴+
-        (function injectAndroidManifest() {
-            const manifest = {
-                name: "دستیار هوشمند مطالعه",
-                short_name: "برنامه درسی",
-                description: "برنامه‌ریزی روزانه و هفتگی دانش‌آموز با تقویم شمسی و میلادی، تایمر مطالعه، ثبت تست و آنالیز پیشرفت",
-                start_url: "./",
-                scope: "./",
-                display: "standalone",
-                background_color: "#0f172a",
-                theme_color: "#6366f1",
-                orientation: "portrait",
-                dir: "rtl",
-                lang: "fa",
-                icons: [
-                    {
-                        src: appIconDataUrl,
-                        sizes: "192x192 512x512",
-                        type: "image/svg+xml",
-                        purpose: "any maskable"
-                    }
-                ]
-            };
-            const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-            const manifestURL = URL.createObjectURL(blob);
-            const link = document.createElement('link');
-            link.rel = 'manifest';
-            link.href = manifestURL;
-            document.head.appendChild(link);
-
-            const appleIcon = document.createElement('link');
-            appleIcon.rel = 'apple-touch-icon';
-            appleIcon.href = appIconDataUrl;
-            document.head.appendChild(appleIcon);
-        })();
-
-        // ثبت Service Worker درون‌خطی برای پشتیبانی آفلاین در PWABuilder (در صورت پشتیبانی هاست از Blob SW)
-        (function registerInlineServiceWorker() {
-            if ('serviceWorker' in navigator) {
-                const swCode = `
-                    const CACHE_NAME = 'study-planner-v2';
-                    self.addEventListener('install', event => {
-                        self.skipWaiting();
-                    });
-                    self.addEventListener('activate', event => {
-                        event.waitUntil(self.clients.claim());
-                    });
-                    self.addEventListener('fetch', event => {
-                        event.respondWith(
-                            fetch(event.request).catch(() => caches.match(event.request))
-                        );
-                    });
-                `;
-                try {
-                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
-                    const swUrl = URL.createObjectURL(swBlob);
-                    navigator.serviceWorker.register(swUrl).catch(() => {});
-                } catch (e) {}
-            }
-        })();
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
 
         const defaultState = {
             theme: 'light',
