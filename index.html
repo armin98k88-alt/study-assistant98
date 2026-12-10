@@ -9,22 +9,11 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>دستیار هوشمند مطالعه | برنامه‌ریزی و تحلیل</title>
 
-    <!-- اتصال مستقیم به manifest.json استاندارد -->
     <link rel="manifest" href="./manifest.json">
-
-    <!-- فونت وزیرمتن -->
     <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" type="text/css" />
-
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-
-    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-    <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-
-    <!-- Tone.js -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 
     <script>
@@ -244,6 +233,19 @@
 
         <!-- تب ۴: دستاوردها، دروس دلخواه و بکاپ -->
         <section id="tab-settings" class="tab-content hidden space-y-4">
+            <div class="bg-white dark:bg-surface-cardDark p-4 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold flex items-center gap-1.5">
+                        <i data-lucide="bell-ring" class="w-4 h-4 text-indigo-500"></i>
+                        <span>تست صدا و اعلان هشدار گوشی</span>
+                    </h3>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed">برای اطمینان از اینکه زنگ هشدار و اعلان گوشی به درستی کار می‌کنند، روی دکمه زیر بزن:</p>
+                <button onclick="testAlarmNow()" class="w-full bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 py-3 rounded-2xl text-xs font-bold transition">
+                    تست فوری زنگ و اعلان هشدار 🔔
+                </button>
+            </div>
+
             <div class="bg-white dark:bg-surface-cardDark p-4 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-3">
                 <div class="flex items-center justify-between">
                     <h3 class="text-sm font-bold flex items-center gap-1.5">
@@ -539,7 +541,9 @@
 
         async function enableAudioAndNotifications() {
             try {
-                await Tone.start();
+                if (typeof Tone !== 'undefined') {
+                    await Tone.start();
+                }
                 audioUnlocked = true;
                 document.getElementById('alarm-dot').classList.replace('bg-rose-500', 'bg-emerald-500');
 
@@ -555,60 +559,90 @@
 
         function playChimeSound(type) {
             try {
-                if (Tone.context.state !== 'running') {
-                    Tone.context.resume();
+                if (typeof Tone !== 'undefined') {
+                    if (Tone.context.state !== 'running') {
+                        Tone.context.resume();
+                    }
+                    const synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    const now = Tone.now();
+                    if (type === 'start') {
+                        synth.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
+                        synth.triggerAttackRelease(["C6"], "4n", now + 0.3);
+                    } else {
+                        synth.triggerAttackRelease(["G5", "E5", "C5"], "8n", now);
+                        synth.triggerAttackRelease(["G4", "C5"], "2n", now + 0.35);
+                    }
+                    return;
                 }
-                const synth = new Tone.PolySynth(Tone.Synth).toDestination();
-                const now = Tone.now();
-                if (type === 'start') {
-                    synth.triggerAttackRelease(["C5", "E5", "G5"], "8n", now);
-                    synth.triggerAttackRelease(["C6"], "4n", now + 0.3);
-                } else {
-                    synth.triggerAttackRelease(["G5", "E5", "C5"], "8n", now);
-                    synth.triggerAttackRelease(["G4", "C5"], "2n", now + 0.35);
+            } catch (err) {}
+
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(type === 'start' ? 660 : 520, ctx.currentTime);
+                osc.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.35);
+            } catch (e) {}
+        }
+
+        function testAlarmNow() {
+            enableAudioAndNotifications();
+            triggerStudyAlarm(
+                'start',
+                { id: 'test-' + Date.now(), startTime: getCurrentHHMM(), duration: 45, topic: 'تست صدای زنگ و اعلان' },
+                'برنامه درسی'
+            );
+        }
+
+        function getCurrentHHMM() {
+            const now = new Date();
+            return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        }
+
+        function checkScheduledAlarms() {
+            const todayStr = getTodayDateStr();
+            const currentHHMM = getCurrentHHMM();
+            const todayTasks = appState.tasksByDate[todayStr] || [];
+
+            todayTasks.forEach(task => {
+                const sub = appState.subjects.find(s => s.id === task.subjectId) || { name: 'درس' };
+
+                if (task.startTime && task.startTime === currentHHMM) {
+                    const keyStart = `${todayStr}_${task.id}_start_${currentHHMM}`;
+                    if (!triggeredAlarms.has(keyStart)) {
+                        triggeredAlarms.add(keyStart);
+                        triggerStudyAlarm('start', task, sub.name);
+                    }
                 }
-            } catch (err) {
-                console.log('Audio playback waiting for user gesture');
-            }
+
+                if (task.endTime && task.endTime === currentHHMM) {
+                    const keyEnd = `${todayStr}_${task.id}_end_${currentHHMM}`;
+                    if (!triggeredAlarms.has(keyEnd)) {
+                        triggeredAlarms.add(keyEnd);
+                        triggerStudyAlarm('end', task, sub.name);
+                    }
+                }
+            });
         }
 
         function startAlarmWatcher() {
-            setInterval(() => {
-                const now = new Date();
-                const todayStr = getTodayDateStr();
-                const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                const currentSec = now.getSeconds();
-
-                if (currentSec > 2) return;
-
-                const todayTasks = appState.tasksByDate[todayStr] || [];
-                todayTasks.forEach(task => {
-                    const sub = appState.subjects.find(s => s.id === task.subjectId) || { name: 'درس' };
-
-                    if (task.startTime && task.startTime === currentHHMM) {
-                        const keyStart = `${todayStr}_${task.id}_start_${currentHHMM}`;
-                        if (!triggeredAlarms.has(keyStart)) {
-                            triggeredAlarms.add(keyStart);
-                            triggerStudyAlarm('start', task, sub.name);
-                        }
-                    }
-
-                    if (task.endTime && task.endTime === currentHHMM) {
-                        const keyEnd = `${todayStr}_${task.id}_end_${currentHHMM}`;
-                        if (!triggeredAlarms.has(keyEnd)) {
-                            triggeredAlarms.add(keyEnd);
-                            triggerStudyAlarm('end', task, sub.name);
-                        }
-                    }
-                });
-            }, 1000);
+            checkScheduledAlarms();
+            setInterval(checkScheduledAlarms, 5000);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    checkScheduledAlarms();
+                }
+            });
         }
 
         let pendingPostStudyAfterAlarm = null;
 
         function triggerStudyAlarm(type, task, subjectName) {
             playChimeSound(type);
-            if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+            if (navigator.vibrate) navigator.vibrate([500, 200, 500]);
 
             const badge = document.getElementById('alarm-badge-type');
             const titleEl = document.getElementById('alarm-main-title');
@@ -619,14 +653,14 @@
             let notifBody = '';
 
             if (type === 'start') {
-                badge.textContent = `ساعت شروع: ${toPersianNum(task.startTime)}`;
+                badge.textContent = `ساعت شروع: ${toPersianNum(task.startTime || getCurrentHHMM())}`;
                 badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-indigo-600 text-white';
                 notifTitle = 'زمان شروع مطالعه فرا رسید!';
                 notifBody = `درس «${subjectName}» — ${task.topic} (${toPersianNum(task.duration)} دقیقه)`;
                 btn.textContent = 'شروع می‌کنم! 💪';
                 pendingPostStudyAfterAlarm = null;
             } else {
-                badge.textContent = `ساعت پایان: ${toPersianNum(task.endTime)}`;
+                badge.textContent = `ساعت پایان: ${toPersianNum(task.endTime || getCurrentHHMM())}`;
                 badge.className = 'text-xs font-bold px-3 py-1 rounded-full bg-emerald-600 text-white';
                 notifTitle = 'زمان مطالعه به پایان رسید!';
                 notifBody = `خسته نباشی! مطالعه درس «${subjectName}» (${task.topic}) تمام شد.`;
@@ -637,26 +671,30 @@
             titleEl.textContent = notifTitle;
             detailsEl.textContent = notifBody;
 
-            if (document.visibilityState === 'visible') {
-                document.getElementById('alarm-overlay').classList.remove('hidden');
-            }
-
+            document.getElementById('alarm-overlay').classList.remove('hidden');
             sendSystemNotification(notifTitle, notifBody, `${task.id}_${type}`);
         }
 
         async function sendSystemNotification(title, body, tag) {
             try {
-                if ('Notification' in window && Notification.permission === 'granted') {
-                    const reg = await navigator.serviceWorker?.getRegistration();
-                    if (reg && reg.active) {
-                        reg.active.postMessage({
-                            type: 'SHOW_STUDY_NOTIFICATION',
-                            title,
-                            body,
-                            tag
-                        });
-                    } else {
-                        new Notification(title, { body, tag });
+                if ('Notification' in window) {
+                    if (Notification.permission === 'default') {
+                        await Notification.requestPermission();
+                    }
+                    if (Notification.permission === 'granted') {
+                        const reg = await navigator.serviceWorker?.getRegistration();
+                        if (reg && reg.active) {
+                            reg.active.postMessage({
+                                type: 'SHOW_STUDY_NOTIFICATION',
+                                title,
+                                body,
+                                tag
+                            });
+                        } else if (reg && reg.showNotification) {
+                            await reg.showNotification(title, { body, tag });
+                        } else {
+                            new Notification(title, { body, tag });
+                        }
                     }
                 }
             } catch (e) {
@@ -683,7 +721,7 @@
             updateGamificationUI();
             setRandomQuote();
             startAlarmWatcher();
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function updateHeaderDates() {
@@ -843,7 +881,7 @@
                 `;
                 listContainer.appendChild(card);
             });
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function toggleInlineNewSubject() {
@@ -960,6 +998,7 @@
             closeTaskModal();
             renderWeekStrip();
             renderTasksForSelectedDate();
+            checkScheduledAlarms();
         }
 
         function handleTaskCheckClick(taskId) {
@@ -1126,7 +1165,7 @@
                     }
                 }, 1000);
             }
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function resetTimer() {
@@ -1138,7 +1177,7 @@
             document.getElementById('timer-play-icon').setAttribute('data-lucide', 'play');
             document.getElementById('timer-status-text').textContent = 'آماده شروع تمرکز';
             updateTimerDisplay();
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function updateTimerDisplay() {
@@ -1192,6 +1231,7 @@
         let subjectChartInstance = null;
 
         function renderAnalyticsCharts() {
+            if (typeof Chart === 'undefined') return;
             const weekDays = getCurrentWeekDays();
             const labels = weekDays.map(d => d.fullName);
             const dailyMinutesData = weekDays.map(d => {
@@ -1434,12 +1474,12 @@
             const icon = document.getElementById('theme-icon');
             if (appState.theme === 'dark') {
                 html.classList.add('dark');
-                icon.setAttribute('data-lucide', 'sun');
+                if (icon) icon.setAttribute('data-lucide', 'sun');
             } else {
                 html.classList.remove('dark');
-                icon.setAttribute('data-lucide', 'moon');
+                if (icon) icon.setAttribute('data-lucide', 'moon');
             }
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
         function showToast(msg) {
