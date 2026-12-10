@@ -1,105 +1,77 @@
-//کش کردن فایل‌های اصلی و منابع خارجی برای اجرای آفلاین در اندروید
-const CACHE_NAME = 'study-assistant-offline-v3';
-const CORE_ASSETS = [
-  './',
-  './index.html',
-  './manifest.json',
+const CACHE_NAME = 'study-assistant-shell-v5';
+const CDN_CACHE = 'study-assistant-cdn-v1';
+const APP_SHELL = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
+const CDN_ASSETS = [
   'https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css',
   'https://cdn.tailwindcss.com',
   'https://cdn.jsdelivr.net/npm/chart.js',
   'https://unpkg.com/lucide@latest',
   'https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js'
 ];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(
-        CORE_ASSETS.map((url) =>
-          cache.add(new Request(url, { mode: 'no-cors' })).catch(() => {})
-        )
-      );
-    })
-  );
-  self.skipWaiting();
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(APP_SHELL);
+    const cdn = await caches.open(CDN_CACHE);
+    await Promise.allSettled(CDN_ASSETS.map(async url => {
+      const response = await fetch(new Request(url, {mode:'no-cors', cache:'reload'}));
+      if (response && (response.ok || response.type === 'opaque')) await cdn.put(url, response.clone());
+    }));
+    await self.skipWaiting();
+  })());
 });
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      );
-    })
-  );
-  self.clients.claim();
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('study-assistant-') && ![CACHE_NAME,CDN_CACHE].includes(key)).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
-
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // به‌روزرسانی پس‌زمینه در صورت وجود اینترنت
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse.clone()).catch(() => {});
-              });
-            }
-          })
-          .catch(() => {});
-        return cachedResponse;
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) {
+    if (!['http:','https:'].includes(url.protocol)) return;
+    event.respondWith((async () => {
+      const cache = await caches.open(CDN_CACHE);
+      const cached = await cache.match(request) || await cache.match(url.href);
+      if (cached) return cached;
+      try {
+        const response = await fetch(request);
+        if (response && (response.ok || response.type === 'opaque')) await cache.put(request, response.clone());
+        return response;
+      } catch (error) {
+        return new Response('', {status:503, statusText:'Offline asset unavailable'});
       }
-
-      return fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cکشhe.put(event.request, clone).catch(() => {});
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          if (event.request.mode === 'navigate') {
-            return caches.match('./index.html');
-          }
-        });
-    })
-  );
-});
-
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SHOW_STUDY_NOTIFICATION') {
-    const { title, body, tag } = event.data;
-    event.waitUntil(
-      self.registration.showNotification(title, {
-        body,
-        tag: tag || 'study-alarm-' + Date.now(),
-        renotify: true,
-        requireInteraction: true,
-        vibrate: [500, 200, 500, 200, 500],
-        dir: 'rtl',
-        lang: 'fa'
-      })
-    );
+    })());
+    return;
   }
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const response = await fetch(request);
+      if (response && response.ok) await cache.put(request, response.clone());
+      return response;
+    } catch (error) {
+      const cached = await cache.match(request) || await cache.match('./index.html');
+      if (cached) return cached;
+      return new Response('آفلاین هستید و نسخه ذخیره‌شده برنامه پیدا نشد.', {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
+    }
+  })());
 });
-
-self.addEventListener('notificationclick', (event) => {
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'SHOW_STUDY_NOTIFICATION') return;
+  const title = String(event.data.title || 'یادآور مطالعه').slice(0,100);
+  const body = String(event.data.body || '').slice(0,240);
+  const tag = String(event.data.tag || `study-alarm-${Date.now()}`).slice(0,100);
+  event.waitUntil(self.registration.showNotification(title,{body,tag,renotify:true,requireInteraction:true,vibrate:[400,180,400],dir:'rtl',lang:'fa'}));
+});
+self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) return client.focus();
-      }
-      if (clients.openWindow) return clients.openWindow('./index.html');
-    })
-  );
+  event.waitUntil((async () => {
+    const windows = await clients.matchAll({type:'window',includeUncontrolled:true});
+    for (const client of windows) if ('focus' in client) return client.focus();
+    if (clients.openWindow) return clients.openWindow('./index.html');
+  })());
 });
