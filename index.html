@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#6366f1">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="description" content="برنامه‌ریزی درسی، تایمر تمرکز، ثبت تست و تحلیل پیشرفت مطالعه">
+    <link rel="icon" type="image/png" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -155,12 +158,16 @@
                 </div>
             </div>
 
-            <div class="flex items-center justify-between pt-1">
+            <div class="flex items-center justify-between pt-1 gap-2">
                 <h2 id="selected-day-title" class="text-sm font-bold text-slate-800 dark:text-slate-100">برنامه‌های امروز</h2>
-                <button onclick="openAddTaskModal()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3.5 py-2 rounded-2xl shadow-md shadow-indigo-500/25 active:scale-95 transition">
-                    <i data-lucide="plus" class="w-4 h-4"></i>
-                    <span>برنامه جدید</span>
-                </button>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="generateSmartPlan()" class="flex items-center gap-1 bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[11px] font-bold px-2.5 py-2 rounded-xl active:scale-95 transition" title="پیشنهاد برنامه بر اساس عملکرد قبلی">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>برنامه هوشمند</span>
+                    </button>
+                    <button onclick="openAddTaskModal()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-md shadow-indigo-500/25 active:scale-95 transition">
+                        <i data-lucide="plus" class="w-4 h-4"></i><span>برنامه جدید</span>
+                    </button>
+                </div>
             </div>
 
             <div id="tasks-list" class="space-y-2.5"></div>
@@ -233,6 +240,12 @@
 
         <!-- تب ۴: دستاوردها، دروس دلخواه و بکاپ -->
         <section id="tab-settings" class="tab-content hidden space-y-4">
+            <div class="bg-gradient-to-l from-indigo-600 to-violet-600 text-white p-4 rounded-3xl shadow-lg space-y-2">
+                <div class="flex items-center gap-2"><i data-lucide="smartphone" class="w-5 h-5"></i><h3 class="font-bold text-sm">نصب اپلیکیشن روی گوشی</h3></div>
+                <p class="text-xs text-white/85 leading-6">برنامه را به صفحه اصلی اضافه کن تا مانند یک اپ مستقل باز شود. برای نصب، اتصال امن HTTPS لازم است.</p>
+                <button id="install-app-btn" onclick="installApp()" class="w-full bg-white text-indigo-700 font-extrabold py-2.5 rounded-2xl text-sm">نصب برنامه</button>
+                <p id="install-help" class="text-[10px] text-white/75">اگر دکمه نصب فعال نبود، از منوی Chrome گزینه «Install app» یا «Add to Home screen» را انتخاب کن.</p>
+            </div>
             <div class="bg-white dark:bg-surface-cardDark p-4 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-3">
                 <div class="flex items-center justify-between">
                     <h3 class="text-sm font-bold flex items-center gap-1.5">
@@ -461,14 +474,46 @@
             tasksByDate: {}
         };
 
-        let appState = JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState;
+        function normalizeAppState(raw) {
+            const safe = raw && typeof raw === 'object' ? raw : {};
+            const subjects = Array.isArray(safe.subjects) ? safe.subjects.filter(x => x && typeof x.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(x.id) && typeof x.name === 'string').map(x => ({ id: x.id, name: x.name.slice(0, 80), color: /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '#6366f1' })) : defaultState.subjects.map(x => ({...x}));
+            const tasksByDate = {};
+            if (safe.tasksByDate && typeof safe.tasksByDate === 'object' && !Array.isArray(safe.tasksByDate)) {
+                Object.entries(safe.tasksByDate).forEach(([date, list]) => {
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(list)) return;
+                    tasksByDate[date] = list.filter(t => t && typeof t === 'object' && typeof t.id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(t.id)).map(t => ({
+                        id: t.id, subjectId: String(t.subjectId || ''), topic: String(t.topic || '').slice(0, 200),
+                        startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.startTime || '') ? t.startTime : '',
+                        endTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.endTime || '') ? t.endTime : '',
+                        duration: Math.max(0, Math.min(1440, Number(t.duration) || 0)), completed: Boolean(t.completed),
+                        testTotal: Math.max(0, Math.min(100000, Math.floor(Number(t.testTotal) || 0))), testCorrect: Math.max(0, Math.min(100000, Math.floor(Number(t.testCorrect) || 0))),
+                        testWrong: Math.max(0, Math.min(100000, Math.floor(Number(t.testWrong) || 0))), testPercent: Math.max(-33, Math.min(100, Number(t.testPercent) || 0))
+                    }));
+                });
+            }
+            return { theme: safe.theme === 'dark' ? 'dark' : 'light', points: Math.max(0, Number(safe.points) || 0), subjects: subjects.length ? subjects : defaultState.subjects.map(x => ({...x})), tasksByDate };
+        }
+        let appState;
+        try { appState = normalizeAppState(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')); }
+        catch (error) { console.warn('Stored data is invalid; defaults loaded.', error); appState = normalizeAppState(defaultState); }
+        function escapeHTML(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+        }
         let selectedDateStr = getTodayDateStr();
         let editingTaskId = null;
+        let editingTaskDate = null;
         let activePostStudyTaskId = null;
         let triggeredAlarms = new Set();
 
         function persistData() {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                return true;
+            } catch (error) {
+                console.error('Unable to save study data:', error);
+                showToast('ذخیره‌سازی ناموفق بود؛ فضای حافظه گوشی را بررسی کن و از اطلاعات بکاپ بگیر.');
+                return false;
+            }
         }
 
         function registerServiceWorker() {
@@ -628,14 +673,17 @@
             });
         }
 
+        let alarmWatcherInterval = null;
+        let alarmVisibilityListenerAdded = false;
         function startAlarmWatcher() {
             checkScheduledAlarms();
-            setInterval(checkScheduledAlarms, 5000);
-            document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') {
-                    checkScheduledAlarms();
-                }
-            });
+            if (!alarmWatcherInterval) alarmWatcherInterval = setInterval(checkScheduledAlarms, 5000);
+            if (!alarmVisibilityListenerAdded) {
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') checkScheduledAlarms();
+                });
+                alarmVisibilityListenerAdded = true;
+            }
         }
 
         let pendingPostStudyAfterAlarm = null;
@@ -847,20 +895,20 @@
 
                 card.innerHTML = `
                     <div class="flex items-center gap-3 flex-1 min-w-0">
-                        <button onclick="handleTaskCheckClick('${task.id}')" class="w-6 h-6 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                        <button onclick="handleTaskCheckClick('${escapeHTML(task.id)}')" class="w-6 h-6 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
                             task.completed ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600 hover:border-indigo-500'
                         }" title="تکمیل مطالعه و ثبت تست">
                             ${task.completed ? '<i data-lucide="check" class="w-4 h-4"></i>' : ''}
                         </button>
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-1.5">
-                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg text-white" style="background-color: ${sub.color}">${sub.name}</span>
+                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg text-white" style="background-color: ${escapeHTML(sub.color)}">${escapeHTML(sub.name)}</span>
                                 ${timeRangeBadge}
                                 <span class="text-[11px] text-slate-400 flex items-center gap-0.5">
                                     <i data-lucide="clock" class="w-3 h-3"></i> ${toPersianNum(task.duration)} دقیقه
                                 </span>
                             </div>
-                            <p class="text-sm font-semibold mt-1.5 truncate ${task.completed ? 'line-through text-slate-400' : ''}">${task.topic}</p>
+                            <p class="text-sm font-semibold mt-1.5 truncate ${task.completed ? 'line-through text-slate-400' : ''}">${escapeHTML(task.topic)}</p>
                             ${task.testTotal > 0 ? `
                                 <div class="flex items-center gap-2 mt-1 text-[11px]">
                                     <span class="text-slate-500">تست: <b>${toPersianNum(task.testTotal)}</b></span>
@@ -871,10 +919,10 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-1">
-                        <button onclick="editTask('${task.id}')" class="p-2 text-slate-400 hover:text-indigo-500 rounded-xl" title="ویرایش">
+                        <button onclick="editTask('${escapeHTML(task.id)}')" class="p-2 text-slate-400 hover:text-indigo-500 rounded-xl" title="ویرایش">
                             <i data-lucide="edit-3" class="w-4 h-4"></i>
                         </button>
-                        <button onclick="deleteTask('${task.id}')" class="p-2 text-slate-400 hover:text-rose-500 rounded-xl" title="حذف">
+                        <button onclick="deleteTask('${escapeHTML(task.id)}')" class="p-2 text-slate-400 hover:text-rose-500 rounded-xl" title="حذف">
                             <i data-lucide="trash-2" class="w-4 h-4"></i>
                         </button>
                     </div>
@@ -900,6 +948,7 @@
 
         function openAddTaskModal() {
             editingTaskId = null;
+            editingTaskDate = null;
             document.getElementById('modal-title').textContent = 'برنامه‌ریزی مطالعه جدید';
             document.getElementById('task-topic').value = '';
             document.getElementById('inline-new-subject-box').classList.add('hidden');
@@ -938,12 +987,68 @@
             }
         }
 
+        // برنامه‌ریز هوشمند محلی: بدون ارسال اطلاعات به سرور، بر اساس عملکرد و سابقه خود کاربر.
+        function generateSmartPlan() {
+            if (!appState.subjects.length) { showToast('ابتدا دست‌کم یک درس اضافه کن.'); return; }
+            const raw = prompt('چند دقیقه برای مطالعه در این روز وقت داری؟ (مثلاً ۱۸۰)', '120');
+            if (raw === null) return;
+            const available = Number(raw);
+            if (!Number.isInteger(available) || available < 30 || available > 720) {
+                showToast('زمان باید عددی بین ۳۰ تا ۷۲۰ دقیقه باشد.'); return;
+            }
+            const stats = Object.fromEntries(appState.subjects.map(sub => [sub.id, {minutes:0, tests:0, weightedPercent:0, pending:0}]));
+            Object.entries(appState.tasksByDate).forEach(([date, tasks]) => {
+                (tasks || []).forEach(task => {
+                    const st = stats[task.subjectId]; if (!st) return;
+                    if (task.completed) st.minutes += Number(task.duration || 0);
+                    else if (date === selectedDateStr) st.pending++;
+                    if (Number(task.testTotal) > 0) {
+                        st.tests += Number(task.testTotal);
+                        st.weightedPercent += Number(task.testPercent || 0) * Number(task.testTotal);
+                    }
+                });
+            });
+            const ranked = [...appState.subjects].sort((a,b) => {
+                const A=stats[a.id], B=stats[b.id];
+                const score = x => (x.tests ? 100 - x.weightedPercent / x.tests : 55) + Math.max(0, 180 - x.minutes) / 12 + x.pending * 5;
+                return score(B)-score(A);
+            });
+            const existing = appState.tasksByDate[selectedDateStr] || [];
+            let cursor;
+            if (selectedDateStr === getTodayDateStr()) {
+                const now = new Date(); cursor = Math.ceil((now.getHours()*60+now.getMinutes())/15)*15;
+                existing.forEach(t => { if (t.endTime) { const [h,m]=t.endTime.split(':').map(Number); const end=h*60+m; if (end>=cursor) cursor=Math.max(cursor,end+10); } });
+            } else cursor = 8*60;
+            const fmt = n => `${String(Math.floor(n/60)%24).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+            let remaining=available, index=0;
+            while (remaining>0 && index<Math.ceil(available/15)) {
+                const sub=ranked[index%ranked.length];
+                const duration=Math.min(45,remaining);
+                if (duration<15) break;
+                const start=cursor, end=cursor+duration;
+                existing.push({id:`smart-${Date.now()}-${index}`,subjectId:sub.id,topic:`مرور هوشمند و تمرین — ${sub.name}`,startTime:fmt(start),endTime:fmt(end),duration,completed:false,testTotal:0,testCorrect:0,testWrong:0,testPercent:0});
+                cursor=end+10; remaining-=duration; index++;
+            }
+            if (!index) { showToast('زمان باقی‌مانده برای ساخت یک بازه حداقل ۱۵ دقیقه‌ای کافی نیست.'); return; }
+            appState.tasksByDate[selectedDateStr]=existing;
+            persistData(); renderWeekStrip(); renderTasksForSelectedDate();
+            showToast(`${toPersianNum(index)} بازه پیشنهادی بر اساس عملکرد دروس ساخته شد. زمان استراحت ۱۰ دقیقه‌ای بین بازه‌ها در نظر گرفته شده است.`);
+        }
+
         function saveTask() {
             let subjectId = document.getElementById('task-subject').value;
             const inlineBox = document.getElementById('inline-new-subject-box');
             const inlineName = document.getElementById('inline-new-subject-name').value.trim();
 
+            const topic = document.getElementById('task-topic').value.trim();
+            const startTime = document.getElementById('task-start-time').value;
+            const endTime = document.getElementById('task-end-time').value;
+            const duration = Number(document.getElementById('task-duration').value) || 0;
+            if (!topic) { showToast('لطفاً نام درس یا فصل کتاب را وارد کن!'); return; }
+            if (!Number.isInteger(duration) || duration < 1 || duration > 1440) { showToast('مدت مطالعه باید بین ۱ تا ۱۴۴۰ دقیقه باشد.'); return; }
+
             if (!inlineBox.classList.contains('hidden') && inlineName) {
+                if (inlineName.length > 80) { showToast('نام درس حداکثر ۸۰ نویسه باشد.'); return; }
                 const inlineColor = document.getElementById('inline-new-subject-color').value || '#8b5cf6';
                 const newSubId = 'sub-' + Date.now();
                 appState.subjects.push({ id: newSubId, name: inlineName, color: inlineColor });
@@ -951,29 +1056,27 @@
                 populateSubjectDropdowns();
                 renderSubjectsTags();
             }
-
-            const topic = document.getElementById('task-topic').value.trim();
-            const startTime = document.getElementById('task-start-time').value;
-            const endTime = document.getElementById('task-end-time').value;
-            const duration = Number(document.getElementById('task-duration').value) || 0;
-
-            if (!topic) {
-                showToast('لطفاً نام درس یا فصل کتاب را وارد کن!');
-                return;
-            }
+            if (!appState.subjects.some(subject => subject.id === subjectId)) { showToast('لطفاً یک درس معتبر انتخاب کن.'); return; }
 
             if (!appState.tasksByDate[selectedDateStr]) {
                 appState.tasksByDate[selectedDateStr] = [];
             }
 
             if (editingTaskId) {
-                const idx = appState.tasksByDate[selectedDateStr].findIndex(t => t.id === editingTaskId);
+                const sourceDate = editingTaskDate || selectedDateStr;
+                const sourceTasks = appState.tasksByDate[sourceDate] || [];
+                const idx = sourceTasks.findIndex(t => t.id === editingTaskId);
                 if (idx > -1) {
-                    appState.tasksByDate[selectedDateStr][idx] = {
-                        ...appState.tasksByDate[selectedDateStr][idx],
-                        subjectId, topic, startTime, endTime, duration
-                    };
+                    sourceTasks[idx] = { ...sourceTasks[idx], subjectId, topic, startTime, endTime, duration };
+                    if (sourceDate !== selectedDateStr) {
+                        if (!appState.tasksByDate[selectedDateStr]) appState.tasksByDate[selectedDateStr] = [];
+                        appState.tasksByDate[selectedDateStr].push(sourceTasks.splice(idx, 1)[0]);
+                    }
+                } else {
+                    showToast('برنامه موردنظر پیدا نشد؛ دوباره فهرست را بررسی کن.');
+                    return;
                 }
+                editingTaskDate = null;
                 showToast('برنامه درسی ویرایش شد');
             } else {
                 appState.tasksByDate[selectedDateStr].push({
@@ -1061,9 +1164,16 @@
             if (!task) return;
 
             if (withTests) {
-                task.testTotal = Number(document.getElementById('post-test-total').value) || 0;
-                task.testCorrect = Number(document.getElementById('post-test-correct').value) || 0;
-                task.testWrong = Number(document.getElementById('post-test-wrong').value) || 0;
+                const total = Number(document.getElementById('post-test-total').value);
+                const correct = Number(document.getElementById('post-test-correct').value);
+                const wrong = Number(document.getElementById('post-test-wrong').value);
+                if (![total, correct, wrong].every(Number.isInteger) || total < 0 || correct < 0 || wrong < 0 || correct + wrong > total) {
+                    showToast('تعداد تست‌ها نامعتبر است؛ صحیح و غلط نباید از کل تست بیشتر شود.');
+                    return;
+                }
+                task.testTotal = total;
+                task.testCorrect = correct;
+                task.testWrong = wrong;
                 task.testPercent = calculatePostStudyPercentage();
             } else {
                 task.testTotal = 0;
@@ -1089,6 +1199,7 @@
             if (!task) return;
 
             editingTaskId = taskId;
+            editingTaskDate = selectedDateStr;
             document.getElementById('modal-title').textContent = 'ویرایش برنامه درسی';
             document.getElementById('task-subject').value = task.subjectId;
             document.getElementById('task-topic').value = task.topic;
@@ -1112,6 +1223,9 @@
         const POMODORO_SECONDS = 25 * 60;
         let remainingSeconds = POMODORO_SECONDS;
         let elapsedSeconds = 0;
+        let timerRunStartedAt = null;
+        let timerElapsedBeforeRun = 0;
+        let timerSessionDate = null;
 
         function setTimerMode(mode) {
             if (isTimerRunning) toggleTimer();
@@ -1135,41 +1249,49 @@
             const statusText = document.getElementById('timer-status-text');
 
             if (isTimerRunning) {
+                updateTimerFromClock();
                 clearInterval(timerInterval);
                 isTimerRunning = false;
+                timerRunStartedAt = null;
                 btnLabel.textContent = 'ادامه';
                 playIcon.setAttribute('data-lucide', 'play');
                 statusText.textContent = 'متوقف شده';
             } else {
                 isTimerRunning = true;
+                if (!timerSessionDate) timerSessionDate = getTodayDateStr();
+                timerElapsedBeforeRun = elapsedSeconds;
+                timerRunStartedAt = Date.now();
                 btnLabel.textContent = 'توقف';
                 playIcon.setAttribute('data-lucide', 'pause');
                 statusText.textContent = 'در حال تمرکز عمیق...';
 
                 timerInterval = setInterval(() => {
-                    if (timerMode === 'pomodoro') {
-                        if (remainingSeconds > 0) {
-                            remainingSeconds--;
-                            elapsedSeconds++;
-                            updateTimerDisplay();
-                        } else {
-                            clearInterval(timerInterval);
-                            isTimerRunning = false;
-                            playChimeSound('end');
-                            showToast('زمان پومودورو تمام شد! عالی بودی 🎉');
-                            saveTimerSession();
-                        }
-                    } else {
-                        elapsedSeconds++;
-                        updateTimerDisplay();
+                    updateTimerFromClock();
+                    if (timerMode === 'pomodoro' && remainingSeconds <= 0) {
+                        clearInterval(timerInterval);
+                        isTimerRunning = false;
+                        timerRunStartedAt = null;
+                        playChimeSound('end');
+                        showToast('زمان پومودورو تمام شد! عالی بودی 🎉');
+                        saveTimerSession();
                     }
-                }, 1000);
+                }, 500);
             }
             if (typeof lucide !== 'undefined') lucide.createIcons();
         }
 
+        function updateTimerFromClock() {
+            if (!isTimerRunning || !timerRunStartedAt) return;
+            const currentRunSeconds = Math.max(0, Math.floor((Date.now() - timerRunStartedAt) / 1000));
+            elapsedSeconds = timerElapsedBeforeRun + currentRunSeconds;
+            if (timerMode === 'pomodoro') remainingSeconds = Math.max(0, POMODORO_SECONDS - elapsedSeconds);
+            updateTimerDisplay();
+        }
+
         function resetTimer() {
             clearInterval(timerInterval);
+            timerRunStartedAt = null;
+            timerSessionDate = null;
             isTimerRunning = false;
             remainingSeconds = POMODORO_SECONDS;
             elapsedSeconds = 0;
@@ -1198,17 +1320,18 @@
         }
 
         function saveTimerSession() {
+            if (isTimerRunning) updateTimerFromClock();
             const studiedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
             if (elapsedSeconds < 30) {
                 showToast('حداقل ۳۰ ثانیه مطالعه کن تا ثبت شود!');
                 return;
             }
 
-            const today = getTodayDateStr();
+            const sessionDate = timerSessionDate || getTodayDateStr();
             const subjectId = document.getElementById('timer-subject-select').value;
-            if (!appState.tasksByDate[today]) appState.tasksByDate[today] = [];
+            if (!appState.tasksByDate[sessionDate]) appState.tasksByDate[sessionDate] = [];
 
-            appState.tasksByDate[today].push({
+            appState.tasksByDate[sessionDate].push({
                 id: 'timer-' + Date.now(),
                 subjectId,
                 topic: `مطالعه با تایمر (${timerMode === 'pomodoro' ? 'پومودورو' : 'کرنومتر'})`,
@@ -1323,8 +1446,8 @@
                 analyticsList.innerHTML += `
                     <div class="flex items-center justify-between bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl">
                         <div class="flex items-center gap-2">
-                            <span class="w-3 h-3 rounded-full" style="background-color: ${s.color}"></span>
-                            <span class="text-xs font-bold">${s.name}</span>
+                            <span class="w-3 h-3 rounded-full" style="background-color: ${escapeHTML(s.color)}"></span>
+                            <span class="text-xs font-bold">${escapeHTML(s.name)}</span>
                         </div>
                         <div class="flex items-center gap-3 text-[11px]">
                             <span class="text-slate-500">مطالعه: <b>${toPersianNum(s.minutes)} د</b></span>
@@ -1372,7 +1495,7 @@
         }
 
         function populateSubjectDropdowns() {
-            const optionsHTML = appState.subjects.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+            const optionsHTML = appState.subjects.map(s => `<option value="${escapeHTML(s.id)}">${escapeHTML(s.name)}</option>`).join('');
             document.getElementById('task-subject').innerHTML = optionsHTML;
             document.getElementById('timer-subject-select').innerHTML = optionsHTML;
         }
@@ -1380,9 +1503,9 @@
         function renderSubjectsTags() {
             const container = document.getElementById('subjects-tags-list');
             container.innerHTML = appState.subjects.map(s => `
-                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl text-white shadow-sm" style="background-color: ${s.color}">
-                    ${s.name}
-                    ${appState.subjects.length > 1 ? `<button onclick="removeSubject('${s.id}')" class="hover:opacity-75 font-bold mr-1">×</button>` : ''}
+                <span class="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl text-white shadow-sm" style="background-color: ${escapeHTML(s.color)}">
+                    ${escapeHTML(s.name)}
+                    ${appState.subjects.length > 1 ? `<button onclick="removeSubject('${escapeHTML(s.id)}')" class="hover:opacity-75 font-bold mr-1">×</button>` : ''}
                 </span>
             `).join('');
         }
@@ -1403,6 +1526,8 @@
 
         function removeSubject(id) {
             appState.subjects = appState.subjects.filter(s => s.id !== id);
+            // Preserve history while detaching deleted subject references.
+            Object.values(appState.tasksByDate).forEach(list => list.forEach(task => { if (task.subjectId === id) task.subjectId = ''; }));
             persistData();
             populateSubjectDropdowns();
             renderSubjectsTags();
@@ -1429,8 +1554,8 @@
             reader.onload = function(e) {
                 try {
                     const imported = JSON.parse(e.target.result);
-                    if (imported && imported.subjects && imported.tasksByDate) {
-                        appState = imported;
+                    if (imported && Array.isArray(imported.subjects) && imported.tasksByDate && typeof imported.tasksByDate === 'object' && !Array.isArray(imported.tasksByDate)) {
+                        appState = normalizeAppState(imported);
                         persistData();
                         initApp();
                         showToast('اطلاعات با موفقیت بازیابی شد!');
@@ -1442,6 +1567,7 @@
                 }
             };
             reader.readAsText(file);
+            event.target.value = '';
         }
 
         function switchTab(tabName) {
@@ -1494,8 +1620,32 @@
             return String(num).replace(/\d/g, x => persianDigits[x]);
         }
 
+        let deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', event => {
+            event.preventDefault();
+            deferredInstallPrompt = event;
+            const btn = document.getElementById('install-app-btn');
+            if (btn) btn.classList.remove('hidden');
+        });
+        window.addEventListener('appinstalled', () => {
+            deferredInstallPrompt = null;
+            const btn = document.getElementById('install-app-btn');
+            if (btn) { btn.textContent = 'برنامه نصب شد'; btn.disabled = true; }
+            const help = document.getElementById('install-help');
+            if (help) help.textContent = 'دستیار مطالعه به صفحه برنامه‌های گوشی اضافه شد.';
+        });
+        async function installApp() {
+            if (!deferredInstallPrompt) {
+                showToast('از منوی Chrome گزینه نصب برنامه یا افزودن به صفحه اصلی را انتخاب کن.');
+                return;
+            }
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+        }
+
         registerServiceWorker();
-        window.onload = initApp;
+        window.addEventListener('load', initApp, { once: true });
     </script>
 </body>
 </html>
